@@ -34,7 +34,7 @@ export default async function OnePager({ params }: PageProps<"/onepager/[lang]">
         </div>
       </section>
       <section className="mt-[5mm] grid grid-cols-3 gap-[2mm] px-[14mm]">
-        {["/fotos/yousaf.jpg", "/fotos/juni-hafez-keynote.jpg", "/fotos/sept-workshop-a.jpg"].map((src) => (
+        {["/fotos/yousaf.jpg", "/fotos/juni-keynote-hafez.jpg", "/fotos/sept-gruppenarbeit.jpg"].map((src) => (
           <div key={src} className="relative h-[34mm] overflow-hidden rounded-[3mm]">
             <Image src={src} alt="" fill className="object-cover" unoptimized />
           </div>

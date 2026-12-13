@@ -92,7 +92,7 @@ const heroAuswahl: { src: string; slug: ModulSlug; altVon: string; position: str
     wer: { de: "Humza Yousaf, ehem. First Minister von Schottland", tr: "Humza Yousaf, İskoçya eski Başbakanı", en: "Humza Yousaf, former First Minister of Scotland", fr: "Humza Yousaf, ancien Premier ministre d’Écosse", nl: "Humza Yousaf, oud-premier van Schotland" },
   },
   {
-    src: "/fotos/start-podium.jpg", slug: "demokratie", altVon: "/fotos/nov-podium.jpg", position: "object-[50%_55%]",
+    src: "/fotos/start-podium.jpg", slug: "demokratie", altVon: "/fotos/nov-podium-demokratie.jpg", position: "object-[50%_55%]",
     wer: { de: "Ruprecht Polenz und Shada Islam", tr: "Ruprecht Polenz ve Shada Islam", en: "Ruprecht Polenz and Shada Islam", fr: "Ruprecht Polenz et Shada Islam", nl: "Ruprecht Polenz en Shada Islam" },
   },
   {
