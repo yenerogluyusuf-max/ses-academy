@@ -2,10 +2,11 @@
 // Erwartet: frische DB (supabase db reset) und einen laufenden Server, z. B. `npx next dev -p 3031`.
 // Aufruf aus dem Projektordner: BASIS=http://localhost:3031 node scripts/e2e-wuensche.mjs [teil …]
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium } from "playwright";
+import { leseExport } from "./xlsx-lesen.mjs";
 
 // localhost statt 127.0.0.1: der Entwicklungsserver liefert seine Skripte sonst nicht aus (allowedDevOrigins)
 const BASIS = process.env.BASIS ?? "http://localhost:3031";
@@ -73,11 +74,11 @@ async function portalLogin(browser, email, breite = 390) {
 
 const keinUeberlauf = (page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
 
-/** Datei herunterladen (Link anklicken) und als Text lesen. */
+/** Datei herunterladen (Link anklicken) und als Excel lesen. */
 async function herunterladen(page, locator) {
   const [download] = await Promise.all([page.waitForEvent("download"), locator.click()]);
   const pfad = await download.path();
-  return { name: download.suggestedFilename(), text: execFileSync("cat", [pfad]).toString() };
+  return { name: download.suggestedFilename(), ...(await leseExport(readFileSync(pfad))) };
 }
 
 const browser = await chromium.launch();
@@ -90,18 +91,17 @@ if (teil("export")) {
   await admin.goto(`${BASIS}/team/teilnehmende/?gruppe=alle&q=amina`);
   const anzahl = await admin.locator("tbody tr").count();
   const datei = await herunterladen(admin, admin.getByRole("link", { name: "Als Excel herunterladen" }));
-  const zeilen = datei.text.replace(/^﻿/, "").trim().split("\r\n");
-  ok(datei.text.startsWith("﻿\"Name\""), "Excel-Datei mit BOM und Kopfzeile");
-  ok(zeilen.length - 1 === anzahl && anzahl > 0, `Export enthält genau die gefilterten ${anzahl} Personen`);
-  ok(zeilen[0].includes("\"E-Mail\"") && /@example\.test/.test(datei.text), "Admin: mit E-Mail-Spalte");
-  ok(anzahl === 1 && zeilen[1].startsWith("\"Amina"), "Gefiltert: nur Amina");
-  ok(/\.csv$/.test(datei.name) && datei.name.startsWith("Teilnehmende"), `Dateiname „${datei.name}“`);
+  ok(datei.kopf[0] === "Name" && datei.titel.startsWith("Teilnehmende"), "Excel-Datei mit Titel und Kopfzeile");
+  ok(datei.zeilen.length === anzahl && anzahl > 0, `Export enthält genau die gefilterten ${anzahl} Personen`);
+  ok(datei.kopf.includes("E-Mail") && /@example\.test/.test(datei.text), "Admin: mit E-Mail-Spalte");
+  ok(anzahl === 1 && datei.zeilen[0][0].startsWith("Amina"), "Gefiltert: nur Amina");
+  ok(/\.xlsx$/.test(datei.name) && datei.name.startsWith("Teilnehmende"), `Dateiname „${datei.name}“`);
 
   const orga = await teamLogin(browser, "orga@ses.test", 390);
   await orga.goto(`${BASIS}/team/teilnehmende/`);
   const orgaDatei = await herunterladen(orga, orga.getByRole("link", { name: "Als Excel herunterladen" }));
-  ok(!orgaDatei.text.includes("\"E-Mail\"") && !/@example\.test/.test(orgaDatei.text), "Orga-Team: keine E-Mail-Spalte, keine Adressen");
-  ok(orgaDatei.text.replace(/^﻿/, "").trim().split("\r\n").length - 1 === await orga.locator("tbody tr").count(), "Orga: Export = Liste");
+  ok(!orgaDatei.kopf.includes("E-Mail") && !/@example\.test/.test(orgaDatei.text), "Orga-Team: keine E-Mail-Spalte, keine Adressen");
+  ok(orgaDatei.zeilen.length === await orga.locator("tbody tr").count(), "Orga: Export = Liste");
   ok(await keinUeberlauf(orga), "Teilnehmende am Handy ohne seitliches Scrollen");
 
   const helfer = await teamLogin(browser, "helfer@ses.test");
@@ -568,9 +568,9 @@ if (teil("kosten")) {
   await orga.getByText("Zimmerliste ans Hotel verschickt").waitFor();
   const mail = (await mailsWarten("reservierung@testhotel.example"))[0];
   const anhang = mail?.Attachments?.[0];
-  ok(mail?.Subject.startsWith("Zimmerliste Demokratie · TestWunsch Hotel") && anhang?.FileName.endsWith(".csv"), "Mail ans Hotel mit Excel-Anhang");
+  ok(mail?.Subject.startsWith("Zimmerliste Demokratie · TestWunsch Hotel") && anhang?.FileName.endsWith(".xlsx"), "Mail ans Hotel mit Excel-Anhang");
   if (anhang) {
-    const inhalt = await fetch(`${MAILPIT}/message/${mail.ID}/part/${anhang.PartID}`).then((x) => x.text());
+    const inhalt = await fetch(`${MAILPIT}/message/${mail.ID}/part/${anhang.PartID}`).then((x) => x.arrayBuffer()).then(async (b) => (await leseExport(b)).text);
     ok(inhalt.includes("Amina Yilmaz") && inhalt.includes("Leila Haddad") && !inhalt.includes("@example.test"), "Anhang: Namen und Zimmer, keine Kontaktdaten");
   }
   ok(await orga.getByText(/Zuletzt verschickt am .* an reservierung@testhotel\.example/).isVisible(), "Seite zeigt, wann und an wen");

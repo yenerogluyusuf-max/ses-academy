@@ -6,7 +6,7 @@ import { z } from "zod";
 import { requireStaff } from "@/lib/auth";
 import { betragLesen } from "@/lib/betrag";
 import { istToken } from "@/lib/codes";
-import { csvText } from "@/lib/csv";
+import { excelDatei } from "@/lib/excel";
 import { mailBereit, sendeZimmerliste } from "@/lib/mail";
 import { createClient } from "@/lib/supabase/server";
 import { ladeZimmerplan, zimmerlisteTabelle } from "@/lib/zimmerplan-daten";
@@ -126,7 +126,7 @@ export async function zimmerlisteSenden(formData: FormData) {
   const t = zimmerlisteTabelle(d, 2);
   if (t.gaeste === 0) zurueck(pfad, "liste-leer", "zimmerliste");
   const ergebnis = await sendeZimmerliste(an, {
-    modul: d.modul.title, hotel: t.hotelName, zimmer: t.zimmer, gaeste: t.gaeste, csv: csvText(t.zeilen), datei: t.datei, absender: staff.name,
+    modul: d.modul.title, hotel: t.hotelName, zimmer: t.zimmer, gaeste: t.gaeste, excel: await excelDatei(t.tabelle), datei: t.datei, absender: staff.name,
   }, staff.userId, modulId);
   if (!ergebnis.ok) zurueck(pfad, "liste-fehler", "zimmerliste");
   const supabase = await createClient();
