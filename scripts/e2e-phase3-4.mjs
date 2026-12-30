@@ -2,6 +2,7 @@
 // Erwartet: frische DB (supabase db reset), `next start -p 3100`.
 import { execFileSync } from "node:child_process";
 import { chromium } from "playwright";
+import { leseExport } from "./xlsx-lesen.mjs";
 
 const BASIS = "http://localhost:3100";
 const MAILPIT = "http://127.0.0.1:55324/api/v1";
@@ -110,7 +111,7 @@ ok((await vorstand.locator("figure button").count()) === 2, "Zeitraumfilter: Jun
 // Export nur nach Freigabe (Vier-Augen-Prinzip): Vorstand beantragt, Admin gibt frei, Vorstand lädt einmal herunter
 ok((await vorstand.request.get(`${BASIS}/team/auswertung/export/`)).status() === 403, "Export ohne Freigabe gesperrt");
 await vorstand.goto(`${BASIS}/team/auswertung/`);
-await vorstand.click("button:has-text('CSV-Export beantragen')");
+await vorstand.click("button:has-text('Excel-Export beantragen')");
 await vorstand.waitForURL(/export-beantragt/);
 const { page: admin } = await login(browser, "admin@ses.test");
 await admin.goto(`${BASIS}/team/freigaben/`);
@@ -118,12 +119,12 @@ await admin.click("button:has-text('Freigeben')");
 await admin.waitForURL(/hinweis=approved/);
 await vorstand.goto(`${BASIS}/team/auswertung/`);
 const exportLink = await vorstand.getByRole("link", { name: "Freigegebenen Export herunterladen" }).getAttribute("href");
-const csv = await vorstand.request.get(`${BASIS}${exportLink}`);
-const csvText = await csv.text();
-ok(csv.status() === 200 && csv.headers()["content-type"].includes("text/csv"), "CSV-Export lädt");
-ok(csvText.startsWith("﻿Vorname;Nachname;E-Mail") && csvText.includes("Amina;Yilmaz;amina@example.test"), "CSV hat Kopf und Daten");
+const antwort = await vorstand.request.get(`${BASIS}${exportLink}`);
+const excel = await leseExport(await antwort.body());
+ok(antwort.status() === 200 && antwort.headers()["content-type"].includes("spreadsheetml"), "Excel-Export lädt");
+ok(excel.kopf.slice(0, 3).join() === "Vorname,Nachname,E-Mail" && excel.zeilen.some((z) => z.slice(0, 3).join() === "Amina,Yilmaz,amina@example.test"), "Excel hat Kopf und Daten");
 const anonym = await (await browser.newContext()).request.get(`${BASIS}/team/auswertung/export/`, { maxRedirects: 0 });
-ok(anonym.status() >= 300 && anonym.status() < 400, "CSV ohne Login: Weiterleitung statt Daten");
+ok(anonym.status() >= 300 && anonym.status() < 400, "Export ohne Login: Weiterleitung statt Daten");
 
 // 4. Teilnehmer-Detailseite mit Kennzahlen und Zeitleiste
 const yid = sql("select id from participants where email='yusuf@example.test'");

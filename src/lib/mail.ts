@@ -13,6 +13,7 @@ import { postfachBereit, postfachKopieAblegen } from "@/lib/postfach";
 import { tagesordnungFassung } from "@/lib/modul-programm";
 import { ladeTicket, modulZeitraum } from "@/lib/teilnahme";
 import { kurzcodeAnzeige, qrPng } from "@/lib/tickets";
+import { XLSX_TYP } from "@/lib/excel";
 import { googleWalletAktiv } from "@/lib/google-wallet";
 import { walletAktiv } from "@/lib/wallet";
 
@@ -401,7 +402,7 @@ export async function sendeBewerbungStatus(an: { email: string; vorname: string;
 }
 
 /** Zimmerliste ans Hotel (Excel-Datei im Anhang), förmlich, mit Absender aus dem Team. */
-export async function sendeZimmerliste(an: string, inhalt: { modul: string; hotel: string; zimmer: number; gaeste: number; csv: string; datei: string; absender: string }, von?: string, moduleId?: string): Promise<Ergebnis> {
+export async function sendeZimmerliste(an: string, inhalt: { modul: string; hotel: string; zimmer: number; gaeste: number; excel: ArrayBuffer; datei: string; absender: string }, von?: string, moduleId?: string): Promise<Ergebnis> {
   const stand = new Intl.DateTimeFormat("de-DE", { dateStyle: "long", timeZone: "Europe/Berlin" }).format(new Date());
   const text = [
     "Guten Tag,", "",
@@ -414,7 +415,7 @@ export async function sendeZimmerliste(an: string, inhalt: { modul: string; hote
     subject: `Zimmerliste ${inhalt.modul}${inhalt.hotel ? ` · ${inhalt.hotel}` : ""} (Stand ${stand})`,
     text,
     html: `<div style="font-family:Arial,Helvetica,sans-serif;color:#13201a;max-width:560px;line-height:1.6;white-space:pre-line">${html(text)}</div>`,
-    attachments: [{ filename: inhalt.datei, content: inhalt.csv, contentType: "text/csv; charset=utf-8" }],
+    attachments: [{ filename: inhalt.datei, content: Buffer.from(inhalt.excel), contentType: XLSX_TYP }],
   });
   await protokolliere({ participantId: null, art: "zimmerliste", an, ergebnis, von, moduleId });
   return ergebnis;

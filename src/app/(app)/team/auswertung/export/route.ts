@@ -3,10 +3,11 @@ import { istToken } from "@/lib/codes";
 import { createClient } from "@/lib/supabase/server";
 import { ladeAuswertung, leseFilter } from "@/lib/auswertung";
 import { zugehoerigkeit } from "@/lib/einlass";
+import { excelAntwort, type Spalte } from "@/lib/excel";
 import { teamLocale, type TeamSprache } from "@/lib/team-sprache";
 
 /** Spaltenköpfe, Zugehörigkeit, Meldungen und Dateiname in der Sprache des Teamkontos. */
-const T: Record<TeamSprache, { kopf: string[]; zugehoerigkeit: Record<string, string>; ohneFreigabe: string; ungueltig: (grund: string) => string; fehler: string; datei: string }> = {
+const T: Record<TeamSprache, { kopf: string[]; zugehoerigkeit: Record<string, string>; ohneFreigabe: string; ungueltig: (grund: string) => string; fehler: string; datei: string; titel: string; stand: (anzahl: number, wann: string) => string }> = {
   de: {
     kopf: ["Vorname", "Nachname", "E-Mail", "Zugehörigkeit", "Region", "Module angemeldet", "Tage da", "Tage verpasst",
       "Module entschuldigt/abgemeldet", "Quote %", "Aktuelle Serie", "Rekord-Serie", "Zuletzt verpasst in Folge", "Letzte Teilnahme", "Letztes Modul"],
@@ -15,6 +16,8 @@ const T: Record<TeamSprache, { kopf: string[]; zugehoerigkeit: Record<string, st
     ungueltig: (grund) => `Kein gültiger Export-Antrag (${grund}).`,
     fehler: "Fehler",
     datei: "ses-auswertung",
+    titel: "Auswertung der Teilnahme",
+    stand: (anzahl, wann) => `${anzahl} ${anzahl === 1 ? "Person" : "Personen"} · Stand ${wann}`,
   },
   tr: {
     kopf: ["Ad", "Soyad", "E-posta", "Statü", "Bölge", "Kayıtlı modül", "Geldiği gün", "Kaçırdığı gün",
@@ -24,6 +27,8 @@ const T: Record<TeamSprache, { kopf: string[]; zugehoerigkeit: Record<string, st
     ungueltig: (grund) => `Geçerli bir dışa aktarma talebi yok (${grund}).`,
     fehler: "hata",
     datei: "ses-degerlendirme",
+    titel: "Katılım değerlendirmesi",
+    stand: (anzahl, wann) => `${anzahl} kişi · ${wann} itibarıyla`,
   },
   fr: {
     kopf: ["Prénom", "Nom", "E-mail", "Catégorie", "Région", "Modules inscrits", "Jours présents", "Jours manqués",
@@ -33,11 +38,18 @@ const T: Record<TeamSprache, { kopf: string[]; zugehoerigkeit: Record<string, st
     ungueltig: (grund) => `Aucune demande d’export valide (${grund}).`,
     fehler: "erreur",
     datei: "ses-analyse",
+    titel: "Analyse de la participation",
+    stand: (anzahl, wann) => `${anzahl} ${anzahl === 1 ? "personne" : "personnes"} · état au ${wann}`,
   },
 };
 
+// Reihenfolge wie kopf
+const arten: Spalte["art"][] = ["text", "text", "text", "text", "text", "zahl", "zahl", "zahl", "zahl", "dezimal", "zahl", "zahl", "zahl", "datum", "text"];
+// „2026-12-19“ in Berliner Zeit
+const berlinTag = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Berlin" });
+
 /**
- * CSV für Excel (Semikolon, UTF-8 mit BOM). Nur admin/vorstand; enthält E-Mail-Adressen.
+ * Gestaltete Excel-Datei (lib/excel.ts). Nur admin/vorstand; enthält E-Mail-Adressen.
  * Vier-Augen-Prinzip: nur mit freigegebenem Antrag (?freigabe=<id>), einmal, innerhalb von 24 Stunden.
  */
 export async function GET(request: Request) {
@@ -51,25 +63,14 @@ export async function GET(request: Request) {
   if (a?.result !== "ok") return new Response(t.ungueltig(a?.result ?? t.fehler), { status: 403 });
   const sp = a.payload?.filter ?? {};
   const { personen } = await ladeAuswertung(leseFilter(sp));
-  const zelle = (v: unknown) => {
-    const s = v === null || v === undefined ? "" : String(v);
-    // Formeln in Excel verhindern (=, +, -, @ am Anfang) und Anführungszeichen maskieren
-    const sicher = /^[=+\-@]/.test(s) ? `'${s}` : s;
-    return /[;"\n]/.test(sicher) ? `"${sicher.replace(/"/g, '""')}"` : sicher;
-  };
-  const kopf = t.kopf;
   const zeilen = personen.map((p) => [
     p.vorname, p.nachname, p.email, t.zugehoerigkeit[p.zugehoerigkeit], p.region, p.total_registered, p.total_attended, p.total_no_shows,
-    p.total_cancelled_or_excused, p.attendance_rate?.toString().replace(".", ","), p.current_streak, p.longest_streak, p.trailing_misses,
-    p.last_attended_at ? new Date(p.last_attended_at).toLocaleDateString(teamLocale[l], { timeZone: "Europe/Berlin" }) : "", p.last_attended_title,
+    p.total_cancelled_or_excused, p.attendance_rate === null || p.attendance_rate === undefined ? null : Number(p.attendance_rate), p.current_streak, p.longest_streak, p.trailing_misses,
+    p.last_attended_at ? berlinTag.format(new Date(p.last_attended_at)) : "", p.last_attended_title,
   ]);
-  const csv = "﻿" + [kopf, ...zeilen].map((z) => z.map(zelle).join(";")).join("\r\n");
-  const tag = new Date().toISOString().slice(0, 10);
-  return new Response(csv, {
-    headers: {
-      "Content-Type": "text/csv; charset=utf-8",
-      "Content-Disposition": `attachment; filename="${t.datei}-${tag}.csv"`,
-      "Cache-Control": "no-store",
-    },
-  });
+  const wann = new Date().toLocaleString(teamLocale[l], { dateStyle: "short", timeStyle: "short", timeZone: "Europe/Berlin" });
+  return excelAntwort({
+    titel: t.titel, untertitel: t.stand(personen.length, wann), blatt: t.titel, fest: 2,
+    spalten: t.kopf.map((kopf, i) => ({ kopf, art: arten[i] })), zeilen,
+  }, `${t.datei}-${berlinTag.format(new Date())}.xlsx`);
 }

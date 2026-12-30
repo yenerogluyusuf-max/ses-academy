@@ -1,5 +1,6 @@
 import "server-only";
 
+import type { Tabelle, Zelle } from "@/lib/excel";
 import { createClient } from "@/lib/supabase/server";
 import { planen, wunschAufloesen, wuenschtEinzelzimmer, type PlanPerson, type Teil } from "@/lib/zimmerplan";
 
@@ -76,8 +77,8 @@ export function probeplan(d: Zimmerplan, groesse: 2 | 3) {
   return { zimmer, hinweise: e.hinweise };
 }
 
-const datumKurz = new Intl.DateTimeFormat("de-DE", { day: "2-digit", month: "2-digit", year: "numeric", timeZone: "UTC" });
-const tagNach = (iso: string, plus = 0) => datumKurz.format(new Date(Date.parse(`${iso}T12:00:00Z`) + plus * 86_400_000));
+/** „2026-12-19“, um Tage verschoben */
+const tagNach = (iso: string, plus = 0) => new Date(Date.parse(`${iso}T12:00:00Z`) + plus * 86_400_000).toISOString().slice(0, 10);
 
 /**
  * Zimmerliste fürs Hotel als Tabelle (Excel und Mail ans Hotel): nur Namen und Zimmer, keine Kontaktdaten. Sind im Hotel
@@ -91,17 +92,30 @@ export function zimmerlisteTabelle(d: Zimmerplan, groesse: 2 | 3) {
     ? d.zimmer.map((z) => ({ label: z.label, art: art(z.capacity), bereich: z.section ?? "", ids: d.personen.filter((p) => p.room_id === z.id).map((p) => p.participant_id) }))
     : probeplan(d, groesse).zimmer.map((z) => ({ label: z.label, art: zimmerArt[groesse], bereich: z.bereich, ids: z.belegung.map((b) => b.id) }));
   const hotelName = d.hotel && d.hotel.name !== "Hotel (Name folgt)" ? d.hotel.name : "";
-  const zeilen: string[][] = [["Hotel", "Zimmer", "Zimmerart", "Bereich", "Zimmer ab", "Zimmer bis", "Nächte", "Name", "Anreise der Person"]];
+  const zeilen: Zelle[][] = [];
+  const trenner = new Set<number>();
   let zimmer = 0;
   for (const z of liste) {
-    if (z.ids.length) zimmer++;
+    if (z.ids.length) {
+      if (zimmer++) trenner.add(zeilen.length);
+    }
     const n = [...new Set(z.ids.flatMap((id) => personen.get(id)?.nights ?? []))].sort();
     const an = n[0] ? tagNach(n[0]) : "", ab = n.length ? tagNach(n.at(-1)!, 1) : "";
     for (const id of z.ids) {
       const eigene = [...(personen.get(id)?.nights ?? [])].sort();
-      zeilen.push([hotelName, z.label, z.art, z.bereich, an, ab, String(n.length), personen.get(id)?.name ?? "", eigene[0] && eigene[0] !== n[0] ? tagNach(eigene[0]) : an]);
+      zeilen.push([hotelName, z.label, z.art, z.bereich, an, ab, n.length, personen.get(id)?.name ?? "", eigene[0] && eigene[0] !== n[0] ? tagNach(eigene[0]) : an]);
     }
   }
-  const datei = `Zimmerliste ${d.modul?.title ?? ""}${d.hotels.length > 1 && hotelName ? ` ${hotelName}` : ""}${d.zimmer.length ? "" : ` ${groesse}er-Zimmer`}.csv`;
-  return { zeilen, datei, hotelName, zimmer, gaeste: zeilen.length - 1 };
+  const datei = `Zimmerliste ${d.modul?.title ?? ""}${d.hotels.length > 1 && hotelName ? ` ${hotelName}` : ""}${d.zimmer.length ? "" : ` ${groesse}er-Zimmer`}.xlsx`;
+  const stand = new Intl.DateTimeFormat("de-DE", { dateStyle: "medium", timeZone: "Europe/Berlin" }).format(new Date());
+  const tabelle: Tabelle = {
+    titel: `Zimmerliste · ${d.modul?.title ?? ""}`,
+    untertitel: `${hotelName ? `${hotelName} · ` : ""}${zimmer} Zimmer · ${zeilen.length} ${zeilen.length === 1 ? "Gast" : "Gäste"} · Stand ${stand}`,
+    blatt: "Zimmerliste", fest: 2, trenner, zeilen,
+    spalten: [
+      { kopf: "Hotel" }, { kopf: "Zimmer" }, { kopf: "Zimmerart" }, { kopf: "Bereich" }, { kopf: "Zimmer ab", art: "datum" }, { kopf: "Zimmer bis", art: "datum" },
+      { kopf: "Nächte", art: "zahl" }, { kopf: "Name" }, { kopf: "Anreise der Person", art: "datum" },
+    ],
+  };
+  return { tabelle, datei, hotelName, zimmer, gaeste: zeilen.length };
 }
